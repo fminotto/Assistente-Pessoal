@@ -1,0 +1,4 @@
+openai_api_key      = "sk-..."
+twilio_account_sid  = "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+twilio_auth_token   = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+twilio_phone_number = "whatsapp:+14155238886"

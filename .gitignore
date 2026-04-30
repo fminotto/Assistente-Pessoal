@@ -1,0 +1,19 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.backup
+*.tfvars
+lambda.zip
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.coverage
+
+# Lambda build artifacts
+package/
+lambda.zip
