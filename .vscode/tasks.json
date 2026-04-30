@@ -1,0 +1,12 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run Assistente Pessoal",
+			"type": "shell",
+			"command": "python src/main.py",
+			"isBackground": true,
+			"group": "build"
+		}
+	]
+}
