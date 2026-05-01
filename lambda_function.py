@@ -395,7 +395,8 @@ def _format_financial_analysis_text(details):
 def handle_voice_from_url(media_url):
     if sr is None:
         return None
-    response = requests.get(media_url)
+    auth = (twilio_account_sid, twilio_auth_token) if twilio_account_sid else None
+    response = requests.get(media_url, auth=auth, timeout=30)
     with open('/tmp/temp_audio.wav', 'wb') as f:
         f.write(response.content)
     recognizer = sr.Recognizer()
@@ -407,12 +408,87 @@ def handle_voice_from_url(media_url):
         return None
 
 
+def transcribe_audio_from_url(media_url, media_content_type='audio/ogg'):
+    """Download audio from Twilio and transcribe using OpenAI Whisper."""
+    ext_map = {
+        'audio/ogg': 'ogg',
+        'audio/mpeg': 'mp3',
+        'audio/mp4': 'mp4',
+        'audio/wav': 'wav',
+        'audio/webm': 'webm',
+        'audio/amr': 'amr',
+    }
+    ext = ext_map.get(media_content_type.split(';')[0].strip(), 'ogg')
+    try:
+        auth = (twilio_account_sid, twilio_auth_token) if twilio_account_sid else None
+        r = requests.get(media_url, auth=auth, timeout=30)
+        r.raise_for_status()
+        audio_bytes = BytesIO(r.content)
+        audio_bytes.name = f"audio.{ext}"
+        transcript = _get_openai_client().audio.transcriptions.create(
+            model="whisper-1",
+            file=audio_bytes,
+            language="pt",
+        )
+        print(f"Transcrição do áudio: {transcript.text}")
+        return transcript.text
+    except Exception as e:
+        print(f"Erro ao transcrever áudio: {e}")
+        return None
+
+
 def handle_image_from_url(media_url):
     if pytesseract is None:
         return None
-    response = requests.get(media_url)
+    auth = (twilio_account_sid, twilio_auth_token) if twilio_account_sid else None
+    response = requests.get(media_url, auth=auth, timeout=30)
     image = Image.open(BytesIO(response.content))
     return pytesseract.image_to_string(image, lang='por')
+
+
+def analyze_image_for_expense(media_url, media_content_type):
+    """Download image from Twilio and use OpenAI vision to extract expense data."""
+    today = datetime.now().strftime('%Y-%m-%d')
+    prompt = (
+        f"Hoje é {today}. Analise esta imagem de comprovante, nota fiscal, boleto ou recibo e extraia os dados da despesa.\n"
+        "Retorne APENAS JSON válido com a estrutura:\n"
+        '{"amount": <número>, "issue_date": "<YYYY-MM-DD>", "due_date": "<YYYY-MM-DD>", "category": "<categoria>", "description": "<texto>"}\n\n'
+        "- amount: valor total em reais (número decimal, sem R$)\n"
+        f"- issue_date: data de emissão/compra no formato YYYY-MM-DD. Se ausente, use {today}.\n"
+        "- due_date: data de vencimento no formato YYYY-MM-DD. Se ausente, use issue_date.\n"
+        "- description: no formato 'Gasto com <item>' (ex: 'Gasto com supermercado', 'Gasto com restaurante', 'Gasto com farmácia')\n"
+        "- category: uma de Alimentação, Transporte, Lazer, Contas, Saúde, Outros\n\n"
+        'Se não for possível identificar uma despesa, retorne: {"error": "Não foi possível identificar dados de despesa na imagem."}'
+    )
+    try:
+        auth = (twilio_account_sid, twilio_auth_token) if twilio_account_sid else None
+        r = requests.get(media_url, auth=auth, timeout=30)
+        r.raise_for_status()
+        image_b64 = base64.b64encode(r.content).decode('utf-8')
+        response = _get_openai_client().chat.completions.create(
+            model=OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{media_content_type};base64,{image_b64}"},
+                        },
+                    ],
+                }
+            ],
+            max_tokens=500,
+        )
+        raw = response.choices[0].message.content
+        clean = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        data = json.loads(clean)
+        print(f"Dados extraídos da imagem: {data}")
+        return data
+    except Exception as e:
+        print(f"Erro ao analisar imagem com visão: {e}")
+        return {"error": str(e)}
 
 
 def send_daily_appointments():
@@ -473,14 +549,39 @@ def lambda_handler(event, context):  # pyright: ignore[reportUnusedParameter]
     if num_media > 0:
         media_url = data.get('MediaUrl0', [''])[0]
         media_type = data.get('MediaContentType0', [''])[0]
-        if 'audio' in media_type:
-            text = handle_voice_from_url(media_url)
-            response_text = handle_text(user_id, text) if text else "Não foi possível entender o áudio."
-        elif 'image' in media_type:
-            text = handle_image_from_url(media_url)
-            response_text = handle_text(user_id, text) if text else "Não foi possível extrair texto da imagem."
-        else:
-            response_text = "Tipo de mídia não suportado."
+        try:
+            if 'audio' in media_type:
+                twilio_client = get_twilio_client()
+                if twilio_client:
+                    twilio_client.messages.create(
+                        body="Recebi seu áudio! Estou processando sua mensagem, aguarde um momento...",
+                        from_=twilio_number,
+                        to=from_number,
+                    )
+                text = transcribe_audio_from_url(media_url, media_type)
+                response_text = handle_text(user_id, text) if text else "Não foi possível entender o áudio."
+            elif 'image' in media_type:
+                twilio_client = get_twilio_client()
+                if twilio_client:
+                    twilio_client.messages.create(
+                        body="Recebi sua imagem! Estou identificando os dados da despesa, aguarde um momento...",
+                        from_=twilio_number,
+                        to=from_number,
+                    )
+                expense_data = analyze_image_for_expense(media_url, media_type)
+                if 'error' in expense_data:
+                    response_text = expense_data['error']
+                else:
+                    today_str = datetime.now().strftime('%Y-%m-%d')
+                    expense_data['issue_date'] = _valid_date(expense_data.get('issue_date'), today_str)
+                    expense_data['due_date'] = _valid_date(expense_data.get('due_date'), expense_data['issue_date'])
+                    expense_data['category'] = expense_data.get('category', 'Outros').capitalize()
+                    response_text = record_expense(user_id, expense_data)
+            else:
+                response_text = "Tipo de mídia não suportado."
+        except Exception as e:
+            print(f"Erro ao processar mídia: {e}")
+            response_text = "Ocorreu um erro ao processar sua mensagem. Por favor, tente novamente."
     else:
         response_text = handle_text(user_id, incoming_msg)
 
