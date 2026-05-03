@@ -3,8 +3,9 @@
 .terraform.lock.hcl
 terraform.tfstate
 terraform.tfstate.backup
+terraform.tfstate.d/
 *.tfvars
-lambda.zip
+*.tfplan
 
 # Secrets
 .env

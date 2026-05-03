@@ -3,3 +3,4 @@ openai>=1.50.0
 twilio>=8.2.2
 Pillow>=11.0.0
 requests>=2.31.0
+pypdf>=4.0.0
