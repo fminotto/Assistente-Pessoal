@@ -1,5 +1,8 @@
 import base64
+import json
 from urllib.parse import parse_qs
+
+import boto3
 
 from app.ai import IntentParser, MediaProcessorFactory, OpenAIService
 from app.config import Settings
@@ -45,12 +48,25 @@ _processor_factory = MediaProcessorFactory(_openai, _settings)
 _media_handler = MediaHandlerService(_processor_factory, _expense_service, _action_router, _messenger)
 _notification = NotificationService(_user_repo, _appointment_service, _expense_service, _messenger)
 
+_lambda_client = boto3.client('lambda')
+
 
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
 def lambda_handler(event, context):  # pyright: ignore[reportUnusedParameter]
+    # Invocação assíncrona para processamento de mídia em background
+    if event.get('_async_media'):
+        print(f"[ASYNC] Processando mídia: type={event['media_type']} from={event['from_number']}")
+        _media_handler.handle(
+            event['user_id'],
+            event['from_number'],
+            event['media_url'],
+            event['media_type'],
+        )
+        return {'statusCode': 200, 'body': 'OK'}
+
     if event.get('action') == 'send_daily':
         _notification.send_daily_summary()
         return {'statusCode': 200, 'body': 'Daily summary sent'}
@@ -66,8 +82,28 @@ def lambda_handler(event, context):  # pyright: ignore[reportUnusedParameter]
     if int(data.get('NumMedia', ['0'])[0]) > 0:
         media_url = data.get('MediaUrl0', [''])[0]
         media_type = data.get('MediaContentType0', [''])[0]
-        _media_handler.handle(user_id, from_number, media_url, media_type)
-        return {'statusCode': 200, 'headers': {'Content-Type': 'text/xml'}, 'body': TwilioMessenger.twiml_empty()}
+
+        # Dispara o processamento de mídia de forma assíncrona
+        try:
+            _lambda_client.invoke(
+                FunctionName=context.invoked_function_arn,
+                InvocationType='Event',
+                Payload=json.dumps({
+                    '_async_media': True,
+                    'user_id': user_id,
+                    'from_number': from_number,
+                    'media_url': media_url,
+                    'media_type': media_type,
+                }).encode(),
+            )
+            print(f'[ASYNC] Invocação assíncrona disparada para {media_type}')
+        except Exception as e:
+            print(f'[ASYNC][ERRO] Falha ao disparar processamento assíncrono: {e}')
+
+        # Retorna o ACK imediatamente via TwiML — chega antes do processamento
+        ack = _processor_factory.get_ack_message(media_type)
+        twiml = TwilioMessenger.twiml_text(ack) if ack else TwilioMessenger.twiml_empty()
+        return {'statusCode': 200, 'headers': {'Content-Type': 'text/xml'}, 'body': twiml}
 
     incoming_msg = data.get('Body', [''])[0].strip()
     response_text = _action_router.route(user_id, incoming_msg)

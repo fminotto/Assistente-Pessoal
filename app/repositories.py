@@ -83,6 +83,12 @@ class ExpenseRepository:
             FilterExpression=Attr('user_id').eq(user_id) & Attr('issue_date').gte(cutoff),
         )
 
+    def find_by_issue_date_range(self, user_id: str, start: str, end: str) -> list:
+        return _scan_all(
+            self._table,
+            FilterExpression=Attr('user_id').eq(user_id) & Attr('issue_date').between(start, end),
+        )
+
     def find_by_due_date_range(self, user_id: str, start: str, end: str) -> list:
         return _scan_all(
             self._table,

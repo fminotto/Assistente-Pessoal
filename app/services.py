@@ -85,6 +85,7 @@ class SummaryService:
 
     def get(self, user_id: str, details: dict) -> str:
         summary_type = details.get('type', 'all')
+        expense_filter = details.get('expense_filter', 'due')
         today = datetime.now().strftime('%Y-%m-%d')
         start = details.get('start_date', today)
         end = details.get('end_date', start)
@@ -96,16 +97,23 @@ class SummaryService:
 
         expenses = None
         if summary_type in ('expenses', 'all'):
-            expense_start = max(start, today)
-            expenses = sorted(
-                [e for e in self._expenses.find_by_due_date_range(user_id, expense_start, end)
-                 if e.get('due_date') != e.get('issue_date')],
-                key=lambda e: e['due_date'],
-            )
+            if expense_filter == 'issued':
+                expenses = sorted(
+                    self._expenses.find_by_issue_date_range(user_id, start, end),
+                    key=lambda e: e['issue_date'],
+                )
+            else:
+                expenses = sorted(
+                    self._expenses.find_by_due_date_range(user_id, start, end),
+                    key=lambda e: e['due_date'],
+                )
 
-        return self._format(appointments, expenses, start, end)
+        return self._format(appointments, expenses, start, end, expense_filter)
 
-    def _format(self, appointments, expenses, start: str, end: str) -> str:
+    def _expense_date_key(self, expense: dict, expense_filter: str) -> str:
+        return expense['issue_date'] if expense_filter == 'issued' else expense['due_date']
+
+    def _format(self, appointments, expenses, start: str, end: str, expense_filter: str = 'due') -> str:
         period = (
             f'Olha o que encontrei para {fmt_date(start)}:'
             if start == end
@@ -123,11 +131,19 @@ class SummaryService:
         if expenses is not None:
             lines.append('')
             if expenses:
-                lines.append('Despesas a vencer:')
-                for e in expenses:
-                    lines.append(f"  • {fmt_date(e['due_date'])} — {e['description']} (R$ {fmt_currency(e['amount'])})")
+                if expense_filter == 'issued':
+                    total = sum(float(e['amount']) for e in expenses)
+                    lines.append(f'Despesas lançadas ({len(expenses)} no total, R$ {fmt_currency(total)}):')
+                    for e in expenses:
+                        venc = f'vence {fmt_date(e["due_date"])}' if e['due_date'] > datetime.now().strftime('%Y-%m-%d') else f'venceu {fmt_date(e["due_date"])}'
+                        lines.append(f"  • Lançado {fmt_date(e['issue_date'])} — {e['description']} — R$ {fmt_currency(e['amount'])} ({venc})")
+                else:
+                    lines.append('Despesas a vencer:')
+                    for e in expenses:
+                        lines.append(f"  • Vence {fmt_date(e['due_date'])} — {e['description']} (R$ {fmt_currency(e['amount'])})")
             else:
-                lines.append('Sem despesas a vencer nesse período, tudo em dia!')
+                msg = 'Nenhuma despesa lançada nesse período.' if expense_filter == 'issued' else 'Sem despesas a vencer nesse período, tudo em dia!'
+                lines.append(msg)
         return '\n'.join(lines)
 
 
@@ -328,10 +344,6 @@ class MediaHandlerService:
         if processor is None:
             self._messenger.send(from_number, 'Hmm, esse tipo de arquivo eu ainda não consigo processar. Tenta me mandar um texto, áudio, imagem ou PDF!')
             return
-
-        ack = self._factory.get_ack_message(media_type)
-        if ack:
-            self._messenger.send(from_number, ack)
 
         try:
             result = processor.process(media_url, media_type)

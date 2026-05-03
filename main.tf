@@ -120,6 +120,11 @@ resource "aws_iam_role_policy" "lambda_policy" {
         ]
       },
       {
+        Effect   = "Allow"
+        Action   = ["lambda:InvokeFunction"]
+        Resource = "arn:aws:lambda:us-east-1:*:function:${local.prefix}-pessoal"
+      },
+      {
         Effect = "Allow"
         Action = [
           "logs:CreateLogGroup",
@@ -178,7 +183,7 @@ resource "aws_lambda_function" "assistente" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "lambda_function.lambda_handler"
   runtime          = "python3.11"
-  timeout          = 60
+  timeout          = 120
 
   environment {
     variables = {
