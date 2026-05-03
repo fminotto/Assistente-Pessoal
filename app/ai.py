@@ -138,6 +138,12 @@ class IntentParser:
             f'- start_date / end_date: intervalo de datas. Para hoje use {today}/{today}.',
             '- Datas DEVEM ser reais. NUNCA retorne placeholders.',
             '',
+            "Ajuda / tutorial (ex: 'o que voce faz?', 'como funciona?', 'quais sao as funcionalidades?', 'me ajuda'):",
+            '{"action": "help", "details": {}}',
+            '',
+            "Saudacao / cumprimento (ex: 'oi', 'ola', 'bom dia', 'tudo bem?', 'boa tarde', 'boa noite'):",
+            '{"action": "greeting", "details": {}}',
+            '',
             'Outros:',
             '{"action": "unknown", "details": {}}',
         ])
@@ -259,9 +265,9 @@ class MediaProcessorFactory:
     """OCP: para suportar novo tipo de mídia, apenas adicione um novo MediaProcessor e registre aqui."""
 
     _ACK_MESSAGES = {
-        'audio': 'Recebi seu áudio! Estou processando sua mensagem, aguarde um momento...',
-        'image': 'Recebi sua imagem! Estou identificando os dados da despesa, aguarde um momento...',
-        'pdf':   'Recebi seu PDF! Estou identificando os dados da despesa, aguarde um momento...',
+        'audio': 'Recebi seu áudio! Deixa eu ouvir aqui e já te respondo...',
+        'image': 'Recebi sua imagem! Deixa eu dar uma olhada e já extraio os dados pra você...',
+        'pdf':   'Recebi seu PDF! Deixa eu analisar aqui e já te retorno...',
     }
 
     def __init__(self, openai_service: OpenAIService, settings: Settings):

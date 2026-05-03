@@ -20,10 +20,8 @@ class AppointmentService:
     def create(self, user_id: str, details: dict) -> str:
         self._repo.save(user_id, details['date'], details['time'], details['description'])
         return (
-            'Compromisso agendado com sucesso!\n'
-            f"- Descrição: {details['description']}\n"
-            f"- Data: {fmt_date(details['date'])}\n"
-            f"- Horário: {details['time']}"
+            f"Anotado! Você tem \"{details['description']}\" marcado para "
+            f"{fmt_date(details['date'])} às {details['time']}. Pode deixar que eu te lembro no dia!"
         )
 
     def get_by_date(self, user_id: str, date: str) -> list:
@@ -50,13 +48,15 @@ class ExpenseService:
         description = details.get('description', '')
 
         self._repo.save(user_id, issue_date, due_date, amount, category, description)
+        vencimento = (
+            f'com vencimento em {fmt_date(due_date)}'
+            if due_date != issue_date
+            else f'lançado em {fmt_date(issue_date)}'
+        )
         return (
-            'Gasto registrado com sucesso!\n'
-            f'- Descrição: {description}\n'
-            f'- Valor: R$ {fmt_currency(amount)}\n'
-            f'- Categoria: {category}\n'
-            f'- Data de lançamento: {fmt_date(issue_date)}\n'
-            f'- Vencimento: {fmt_date(due_date)}'
+            f'Pronto! Já anotei seu gasto de R$ {fmt_currency(amount)} '
+            f'com {description.lower().replace("gasto com ", "")} ({category}), {vencimento}. '
+            f'Qualquer coisa é só falar!'
         )
 
     def normalize(self, details: dict) -> dict:
@@ -107,18 +107,19 @@ class SummaryService:
 
     def _format(self, appointments, expenses, start: str, end: str) -> str:
         period = (
-            f'Resumo de {fmt_date(start)}' if start == end
-            else f'Resumo de {fmt_date(start)} a {fmt_date(end)}'
+            f'Olha o que encontrei para {fmt_date(start)}:'
+            if start == end
+            else f'Olha o que encontrei de {fmt_date(start)} a {fmt_date(end)}:'
         )
         lines = [period]
         if appointments is not None:
             lines.append('')
             if appointments:
-                lines.append('Compromissos:')
+                lines.append('Seus compromissos:')
                 for a in appointments:
                     lines.append(f"  • {fmt_date(a['date'])} às {a['time']} — {a['description']}")
             else:
-                lines.append('Nenhum compromisso no período.')
+                lines.append('Nenhum compromisso agendado nesse período, ótimo para descansar!')
         if expenses is not None:
             lines.append('')
             if expenses:
@@ -126,7 +127,7 @@ class SummaryService:
                 for e in expenses:
                     lines.append(f"  • {fmt_date(e['due_date'])} — {e['description']} (R$ {fmt_currency(e['amount'])})")
             else:
-                lines.append('Nenhuma despesa a vencer no período.')
+                lines.append('Sem despesas a vencer nesse período, tudo em dia!')
         return '\n'.join(lines)
 
 
@@ -142,7 +143,7 @@ class FinancialService:
     def analyze(self, user_id: str, days: int = 30) -> str:
         expenses = self._expense_repo.find_by_issue_period(user_id, days)
         if not expenses:
-            return 'Nenhum gasto registrado no período.'
+            return 'Não encontrei nenhum gasto registrado nesse período. Que tal começar a anotar agora?'
 
         expense_list = [
             {
@@ -242,7 +243,67 @@ class ActionRouter:
             return self._summary.get(user_id, details)
         if action == 'financial_analysis':
             return self._financial.analyze(user_id, days=details.get('period', 30))
-        return 'Instrução não reconhecida.'
+        if action == 'help':
+            return self._help()
+        if action == 'greeting':
+            return self._greeting()
+        return 'Instrução não reconhecida. Digite "o que você faz?" para ver as funcionalidades disponíveis.'
+
+    @staticmethod
+    def _greeting() -> str:
+        from datetime import datetime
+        hour = datetime.now().hour
+        if hour < 12:
+            saudacao = 'Bom dia'
+        elif hour < 18:
+            saudacao = 'Boa tarde'
+        else:
+            saudacao = 'Boa noite'
+        return (
+            f'{saudacao}! Que bom ter você por aqui!\n\n'
+            'Lembre-se: cada passo dado hoje é um investimento no seu amanhã. '
+            'Organizar sua vida financeira e sua agenda é um desses passos — e você já está no caminho certo!\n\n'
+            'Estou aqui para te ajudar a organizar o seu dia. '
+            'Posso anotar seus gastos, agendar compromissos, te mostrar um resumo do que está por vir '
+            'e até analisar suas finanças.\n\n'
+            'Como posso te ajudar hoje? Se quiser saber tudo o que faço, é só perguntar "o que você faz?"'
+        )
+
+    @staticmethod
+    def _help() -> str:
+        return (
+            'Olá! Sou seu assistente pessoal e estou aqui para facilitar sua vida. '
+            'Veja tudo o que posso fazer por você:\n'
+            '\n'
+            '*Registrar despesas*\n'
+            'Me conta o gasto e eu anoto tudo pra você.\n'
+            '  - "Gastei 45 reais no almoço hoje"\n'
+            '  - "Paguei 120 reais de internet, vence dia 10"\n'
+            '  - Tire uma foto da nota fiscal ou boleto\n'
+            '  - Mande um áudio descrevendo o gasto\n'
+            '  - Envie um PDF da fatura ou comprovante\n'
+            '\n'
+            '*Agendar compromissos*\n'
+            'Guardo seus compromissos e te lembro no dia.\n'
+            '  - "Agenda consulta médica sexta às 9h"\n'
+            '  - "Reunião com cliente na segunda às 14h"\n'
+            '\n'
+            '*Consultar resumos*\n'
+            'Te mostro o que tem pra hoje, essa semana ou qualquer período.\n'
+            '  - "O que tenho pra hoje?"\n'
+            '  - "Minhas despesas que vencem essa semana"\n'
+            '  - "Compromissos de amanhã"\n'
+            '\n'
+            '*Análise financeira*\n'
+            'Analiso seus gastos e sugiro onde você pode economizar.\n'
+            '  - "Analisa meus gastos"\n'
+            '  - "Relatório financeiro dos últimos 30 dias"\n'
+            '\n'
+            '*Lembrete diário*\n'
+            'Todo dia de manhã você recebe automaticamente um resumo dos seus compromissos e contas do dia.\n'
+            '\n'
+            'Pode falar comigo por texto, áudio, foto ou PDF. Estou aqui pra ajudar!'
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -265,7 +326,7 @@ class MediaHandlerService:
     def handle(self, user_id: str, from_number: str, media_url: str, media_type: str) -> None:
         processor = self._factory.get_processor(media_type)
         if processor is None:
-            self._messenger.send(from_number, 'Tipo de mídia não suportado.')
+            self._messenger.send(from_number, 'Hmm, esse tipo de arquivo eu ainda não consigo processar. Tenta me mandar um texto, áudio, imagem ou PDF!')
             return
 
         ack = self._factory.get_ack_message(media_type)
@@ -289,7 +350,7 @@ class MediaHandlerService:
 
         except Exception as e:
             print(f'[MEDIA][ERRO] {type(e).__name__}: {e}\n{traceback.format_exc()}')
-            response_text = 'Ocorreu um erro ao processar sua mensagem. Por favor, tente novamente.'
+            response_text = 'Eita, aconteceu algo inesperado aqui do meu lado. Pode tentar de novo? Se o problema continuar, me avisa!'
 
         self._messenger.send(from_number, response_text)
 
@@ -321,17 +382,21 @@ class NotificationService:
             self._messenger.send(whatsapp_number, self._format(appointments, expenses))
 
     def _format(self, appointments: list, expenses: list) -> str:
+        lines = ['Bom dia! Estou aqui para te ajudar a organizar o seu dia. Veja o que separei para você:']
+
         if appointments:
-            summary = 'Compromissos de hoje:\n' + '\n'.join(
-                f"- {a['description']} às {a['time']}" for a in appointments
-            ) + '\n\n'
+            lines.append('\nVocê tem os seguintes compromissos hoje:')
+            for a in appointments:
+                lines.append(f"  - {a['description']} às {a['time']}")
         else:
-            summary = 'Nenhum compromisso agendado para hoje.\n\n'
+            lines.append('\nVocê não tem nenhum compromisso agendado para hoje. Aproveite!')
 
         if expenses:
-            summary += 'Despesas vencendo hoje:\n' + '\n'.join(
-                f"- R$ {fmt_currency(e['amount'])} - {e['description']}" for e in expenses
-            )
+            lines.append('\nAlém disso, fique de olho nas despesas que vencem hoje:')
+            for e in expenses:
+                lines.append(f"  - {e['description']}: R$ {fmt_currency(e['amount'])}")
         else:
-            summary += 'Nenhuma despesa vencendo hoje.'
-        return summary
+            lines.append('\nNenhuma despesa vence hoje. Tudo tranquilo por aqui!')
+
+        lines.append('\nTenha um ótimo dia!')
+        return '\n'.join(lines)
