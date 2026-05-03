@@ -188,7 +188,9 @@ class MediaProcessor(ABC):
         print(f'[{label}] Resposta bruta: {raw}')
         data = json.loads(strip_json_markdown(raw))
         print(f'[{label}] Dados extraídos: {data}')
-        return data
+        if 'error' in data:
+            return {'result_type': 'error', 'error': data['error']}
+        return {'result_type': 'expense', **data}
 
 
 class ImageProcessor(MediaProcessor):
@@ -208,7 +210,7 @@ class ImageProcessor(MediaProcessor):
             return self._parse_expense_response(raw, 'IMAGEM')
         except Exception as e:
             print(f'[IMAGEM][ERRO] {type(e).__name__}: {e}\n{traceback.format_exc()}')
-            return {'error': str(e)}
+            return {'result_type': 'error', 'error': str(e)}
 
 
 class AudioProcessor(MediaProcessor):
@@ -218,7 +220,7 @@ class AudioProcessor(MediaProcessor):
     }
 
     def process(self, media_url: str, media_content_type: str) -> dict:
-        """Retorna {'text': str} com a transcrição ou {'error': str}."""
+        """Retorna {'result_type': 'text', 'text': str} ou {'result_type': 'error', 'error': str}."""
         ext = self._EXT_MAP.get(media_content_type.split(';')[0].strip(), 'ogg')
         try:
             print(f'[AUDIO] Baixando: url={media_url} ext={ext}')
@@ -228,10 +230,10 @@ class AudioProcessor(MediaProcessor):
             audio_bytes.name = f'audio.{ext}'
             text = self._openai.transcribe(audio_bytes)
             print(f'[AUDIO] Transcrição: "{text}"')
-            return {'text': text}
+            return {'result_type': 'text', 'text': text}
         except Exception as e:
             print(f'[AUDIO][ERRO] {type(e).__name__}: {e}\n{traceback.format_exc()}')
-            return {'error': str(e)}
+            return {'result_type': 'error', 'error': str(e)}
 
 
 class PDFProcessor(MediaProcessor):
@@ -247,7 +249,7 @@ class PDFProcessor(MediaProcessor):
             full_text = '\n'.join(page.extract_text() or '' for page in reader.pages).strip()
             print(f'[PDF] Texto extraído: {len(full_text)} chars de {len(reader.pages)} página(s)')
             if not full_text:
-                return {'error': 'Não foi possível extrair texto do PDF. Tente fotografar e enviar como imagem.'}
+                return {'result_type': 'error', 'error': 'Não foi possível extrair texto do PDF. Tente fotografar e enviar como imagem.'}
             prompt = (
                 self._EXPENSE_PROMPT_TEMPLATE.format(
                     today=today,
@@ -258,7 +260,7 @@ class PDFProcessor(MediaProcessor):
             return self._parse_expense_response(raw, 'PDF')
         except Exception as e:
             print(f'[PDF][ERRO] {type(e).__name__}: {e}\n{traceback.format_exc()}')
-            return {'error': str(e)}
+            return {'result_type': 'error', 'error': str(e)}
 
 
 class MediaProcessorFactory:

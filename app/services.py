@@ -3,7 +3,7 @@ import traceback
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from app.ai import IntentParser, MediaProcessorFactory, AudioProcessor
+from app.ai import IntentParser, MediaProcessorFactory
 from app.formatters import fmt_date, fmt_currency, valid_date
 from app.messaging import TwilioMessenger
 from app.repositories import AppointmentRepository, ExpenseRepository, UserRepository
@@ -335,18 +335,18 @@ class MediaHandlerService:
 
         try:
             result = processor.process(media_url, media_type)
+            result_type = result.get('result_type')
 
-            if isinstance(processor, AudioProcessor):
-                response_text = (
-                    self._router.route(user_id, result['text'])
-                    if 'text' in result else result.get('error', 'Não foi possível entender o áudio.')
-                )
+            if result_type == 'error':
+                response_text = result['error']
+            elif result_type == 'text':
+                # Áudio transcrito — roteia como texto (suporta qualquer intenção)
+                response_text = self._router.route(user_id, result['text'])
+            elif result_type == 'expense':
+                details = self._expenses.normalize(result)
+                response_text = self._expenses.create(user_id, details)
             else:
-                if 'error' in result:
-                    response_text = result['error']
-                else:
-                    details = self._expenses.normalize(result)
-                    response_text = self._expenses.create(user_id, details)
+                response_text = 'Não consegui processar esse arquivo. Tenta de novo?'
 
         except Exception as e:
             print(f'[MEDIA][ERRO] {type(e).__name__}: {e}\n{traceback.format_exc()}')
